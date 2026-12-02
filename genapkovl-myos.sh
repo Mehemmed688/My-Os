@@ -52,7 +52,12 @@ sox
 arc-theme
 papirus-icon-theme
 linux-firmware
-font-dejavu
+font-dejavu 
+evince
+thunderbird
+mousepad
+ristretto
+libreoffice
 firefox-esr
 EOF
 
