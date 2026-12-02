@@ -33,7 +33,6 @@ network-manager-applet
 wpa_supplicant
 wireless-regdb
 iw
-rfkill
 linux-firmware
 font-dejavu
 firefox-esr
