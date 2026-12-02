@@ -11,7 +11,7 @@ profile_myos() {
 	  xorg-server xf86-input-libinput mesa-dri-gallium
 	  xfce4 xfce4-terminal lightdm lightdm-openrc lightdm-gtk-greeter
 	  networkmanager networkmanager-wifi networkmanager-openrc
-	  network-manager-applet wpa_supplicant wireless-regdb iw rfkill
+	  network-manager-applet wpa_supplicant wireless-regdb iw 
 	  linux-firmware font-dejavu firefox-esr"
 	apkovl="genapkovl-myos.sh"
 }
