@@ -6,6 +6,7 @@ profile_myos() {
 	arch="x86_64"
 	kernel_flavors="lts"
 	apks="$apks
+	alsa-utils alsa-utils-openrc sox arc-theme papirus-icon-theme
 	  openrc eudev eudev-openrc udev-init-scripts udev-init-scripts-openrc
 	  dbus dbus-openrc elogind elogind-openrc polkit-elogind
 	  xorg-server xf86-input-libinput mesa-dri-gallium
