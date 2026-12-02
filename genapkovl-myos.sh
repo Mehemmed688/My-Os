@@ -1,6 +1,6 @@
 #!/bin/sh -e
 HOSTNAME="$1"
-[ -n "$HOSTNAME" ] || HOSTNAME=myos
+[ -n "$HOSTNAME" ] || HOSTNAME=WaterFlow
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -158,31 +158,65 @@ EOF
 cat > "$tmp/usr/local/bin/myos-bootanim" <<'EOF'
 #!/bin/sh
 T=/dev/tty1
-printf '\033[?25l\033[2J\033[H\033[36m' > $T
-cat > $T <<'LOGO'
-
-
-
-     __  ___        ____  _____
-    /  |/  /_  __  / __ \/ ___/
-   / /|_/ / / / / / / / /\__ \
-  / /  / / /_/ / / /_/ /___/ /
- /_/  /_/\__, /  \____//____/
-        /____/
-
-LOGO
+set -- $(stty size < $T 2>/dev/null)
+R=${1:-25}; C=${2:-80}
 /usr/local/bin/myos-sound boot &
-i=0
-while [ $i -le 30 ]; do
-	bar=$(printf '%*s' $i '' | tr ' ' '#')
-	printf '\r     [%-30s] %3d%%' "$bar" $((i*100/30)) > $T
-	i=$((i+1)); sleep 0.1
-done
-printf '\n\n     MyOS hazırdır.\n' > $T
-sleep 0.5
+awk -v R="$R" -v C="$C" '
+function at(r,c){ return sprintf("%s[%d;%dH", ESC, r, c) }
+function draw(top, col,   i,r,c,s,j){
+	for(i=0;i<12;i++){
+		r=top+i; if(r<1||r>R) continue
+		c=cx-int(w[i]/2); s=""
+		for(j=0;j<w[i];j++) s=s int(rand()*2)
+		printf "%s%s[%sm%s", at(r,c), ESC, col, s
+	}
+}
+function erase(top,   i,r,c){
+	for(i=0;i<12;i++){
+		r=top+i; if(r<1||r>R) continue
+		c=cx-int(w[i]/2)
+		printf "%s%s", at(r,c), sprintf("%*s", w[i], "")
+	}
+}
+function ring(r0, on, col,   a,x,y){
+	for(a=0;a<6.2832;a+=0.05){
+		x=cx+int(r0*2.2*cos(a)); y=cy+int(r0*sin(a))
+		if(x<1||x>C||y<1||y>R) continue
+		if(on) printf "%s%s[%sm%d", at(y,x), ESC, col, int(rand()*2)
+		else printf "%s ", at(y,x)
+	}
+}
+function nap(){ fflush(); system("sleep 0.05") }
+BEGIN{
+	srand()
+	split("1 3 5 9 13 17 19 21 21 19 15 9", w0, " ")
+	for(i=0;i<12;i++) w[i]=w0[i+1]
+	ESC=sprintf("%c",27)
+	cx=int(C/2); target=int(R/2)-6; if(target<1) target=1
+	cy=target+6
+	rmax=int(R/2)-1; if(rmax<9) rmax=9
+	printf "%s[?25l%s[2J%s[40m", ESC, ESC, ESC
+
+	# damcı düşür
+	top=-11; v=1
+	while(top<target){
+		erase(top); top+=int(v); v+=0.35
+		if(top>target) top=target
+		draw(top,"1;36"); nap()
+	}
+	# dalğalar
+	for(k=8;k<=rmax+3;k++){
+		if(k<=rmax) ring(k,1,"34")
+		if(k-3>=8 && k-3<=rmax) ring(k-3,0,"")
+		draw(target,(k%2)?"1;36":"1;37"); nap()
+	}
+	# yazı
+	t="W a t e r F l o w"
+	printf "%s%s[1;36m%s", at(cy+8,cx-int(length(t)/2)), ESC, t
+	fflush(); system("sleep 1")
+}' > $T
 printf '\033[?25h\033[0m\033[2J\033[H' > $T
 EOF
-
 # --- desktop görünüşü ---
 cat > "$tmp/usr/local/bin/myos-desktop" <<'EOF'
 #!/bin/sh
@@ -220,7 +254,7 @@ cat > "$tmp/usr/local/bin/myos-install" <<'EOF'
 set -e
 trap 'rc=$?; [ $rc -ne 0 ] && { echo; echo "XƏTA (kod $rc). Bağlamaq üçün Enter bas."; read x; }' EXIT
 
-echo "=== MyOS disk quraşdırması ==="
+echo "=== WaterFlow disk quraşdırılması ==="
 ping -c1 -W3 dl-cdn.alpinelinux.org >/dev/null 2>&1 || {
 	echo "İnternet yoxdur. Əvvəl Wi-Fi-a qoşul (nmtui)."; exit 1; }
 echo
@@ -254,7 +288,7 @@ sleep 3
 
 echo ">> Format olunur..."
 mkfs.fat -F32 "${P}2"
-mkfs.ext4 -F -L myos "${P}3"
+mkfs.ext4 -F -L waterflow "${P}3"
 
 mount "${P}3" /mnt
 mkdir -p /mnt/boot/efi
@@ -274,7 +308,7 @@ mount -t proc proc /mnt/proc
 mount -t sysfs sys /mnt/sys
 cp /etc/resolv.conf /mnt/etc/resolv.conf
 
-echo ">> MyOS ayarları köçürülür..."
+echo ">> WaterFlow ayarları köçürülür..."
 tar -C / -cf - etc/hostname etc/sudoers.d etc/NetworkManager etc/local.d \
 	etc/lightdm etc/udev/rules.d/99-myos-sound.rules etc/skel usr/local/bin \
 	| tar -C /mnt -xf -
