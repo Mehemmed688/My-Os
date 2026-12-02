@@ -15,6 +15,7 @@ profile_myos() {
 	  network-manager-applet wpa_supplicant wireless-regdb iw
 	  sudo pciutils usbutils
 	  linux-firmware font-dejavu alsa-utils alsa-utils-openrc sox arc-theme papirus-icon-theme 
-	  libreoffice evince thunderbird mausepad ristretto firefox-esr"
+	  libreoffice evince thunderbird mausepad ristretto alpine-conf e2fsprogs dosfstools parted sfdisk util-linux lsblk syslinux grub grub-bios grub-efi efibootmgr 
+	  firefox-esr"
 	apkovl="genapkovl-myos.sh"
 }
