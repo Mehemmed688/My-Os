@@ -218,6 +218,8 @@ cat > "$tmp/usr/local/bin/myos-install" <<'EOF'
 #!/bin/sh
 [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
 set -e
+trap 'rc=$?; [ $rc -ne 0 ] && { echo; echo "XƏTA (kod $rc). Bağlamaq üçün Enter bas."; read x; }' EXIT
+
 echo "=== MyOS disk quraşdırması ==="
 ping -c1 -W3 dl-cdn.alpinelinux.org >/dev/null 2>&1 || {
 	echo "İnternet yoxdur. Əvvəl Wi-Fi-a qoşul (nmtui)."; exit 1; }
@@ -232,40 +234,76 @@ printf '%s diskindəki BÜTÜN məlumat silinəcək. Davam üçün YES yaz: ' "$
 read a
 [ "$a" = "YES" ] || { echo "Ləğv edildi."; exit 1; }
 
-echo ">> Disk bölünür və sistem qurulur..."
-ERASE_DISKS="$DISK" setup-disk -m sys "$DISK"
+case "$DISK" in
+  *nvme*|*mmcblk*) P="${DISK}p" ;;
+  *) P="$DISK" ;;
+esac
 
-ROOT=$(lsblk -nrbpo NAME,FSTYPE,SIZE "$DISK" | awk '$2=="ext4"{print $3, $1}' | sort -n | tail -1 | cut -d' ' -f2)
-[ -b "$ROOT" ] || { echo "Root bölməsi tapılmadı."; exit 1; }
-mountpoint -q /mnt && umount -R /mnt 2>/dev/null || true
-mount "$ROOT" /mnt
+echo ">> Disk bölünür..."
+umount -R /mnt 2>/dev/null || true
+swapoff -a 2>/dev/null || true
+wipefs -a "$DISK"
+parted -s "$DISK" mklabel gpt \
+	mkpart bios 1MiB 3MiB set 1 bios_grub on \
+	mkpart esp fat32 3MiB 259MiB set 2 esp on \
+	mkpart root ext4 259MiB 100%
+partprobe "$DISK" 2>/dev/null || true
+udevadm settle 2>/dev/null || true
+sleep 3
+[ -b "${P}3" ] || { echo "Bölmələr yaranmadı."; exit 1; }
+
+echo ">> Format olunur..."
+mkfs.fat -F32 "${P}2"
+mkfs.ext4 -F -L myos "${P}3"
+
+mount "${P}3" /mnt
+mkdir -p /mnt/boot/efi
+mount "${P}2" /mnt/boot/efi
+[ "$(df -P /mnt | awk 'NR==2{print $1}')" = "${P}3" ] || {
+	echo "/mnt diskə qoşulmadı, dayandırıram (RAM-a yazmasın)."; exit 1; }
+
+echo ">> Proqramlar diskə yüklənir (10-20 dəqiqə çəkə bilər)..."
+mkdir -p /mnt/etc/apk
+cp /etc/apk/repositories /mnt/etc/apk/repositories
+apk add --root /mnt --initdb --no-cache \
+	--keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories \
+	$(cat /etc/apk/world) linux-lts mkinitfs
+
 mount --bind /dev /mnt/dev
 mount -t proc proc /mnt/proc
 mount -t sysfs sys /mnt/sys
 cp /etc/resolv.conf /mnt/etc/resolv.conf
-cp /etc/apk/repositories /mnt/etc/apk/repositories
-
-echo ">> Proqramlar yüklənir (bir neçə dəqiqə çəkə bilər)..."
-chroot /mnt apk update
-chroot /mnt apk add $(cat /etc/apk/world)
 
 echo ">> MyOS ayarları köçürülür..."
 tar -C / -cf - etc/hostname etc/sudoers.d etc/NetworkManager etc/local.d \
 	etc/lightdm etc/udev/rules.d/99-myos-sound.rules etc/skel usr/local/bin \
 	| tar -C /mnt -xf -
 
+RU=$(blkid -s UUID -o value "${P}3")
+EU=$(blkid -s UUID -o value "${P}2")
+cat > /mnt/etc/fstab <<FSTAB
+UUID=$RU / ext4 defaults,noatime 0 1
+UUID=$EU /boot/efi vfat defaults 0 2
+FSTAB
+
 for s in devfs dmesg udev udev-trigger hwdrivers; do chroot /mnt rc-update add $s sysinit 2>/dev/null || true; done
 for s in modules sysctl hostname bootmisc syslog root localmount; do chroot /mnt rc-update add $s boot 2>/dev/null || true; done
 for s in dbus elogind networkmanager alsa local; do chroot /mnt rc-update add $s default 2>/dev/null || true; done
 
-umount /mnt/sys /mnt/proc /mnt/dev
-umount /mnt
+echo ">> Yükləyici qurulur..."
+if [ -d /sys/firmware/efi ]; then
+	chroot /mnt grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable
+else
+	chroot /mnt grub-install --target=i386-pc "$DISK"
+fi
+chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
+
+umount -R /mnt
 sync
 echo
 echo "Hazırdır! USB-ni çıxar və 'poweroff' yaz, sonra laptopu aç."
 echo "Giriş: user / user (root / root). Şifrələri dəyiş: passwd"
 EOF
-
 cat > "$tmp/etc/skel/Desktop/install.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
