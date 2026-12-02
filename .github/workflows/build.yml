@@ -1,0 +1,35 @@
+name: Build Alpine ISO
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: alpine:3.20
+    steps:
+      - name: Install tools
+        run: |
+          apk add --no-cache alpine-sdk build-base apk-tools alpine-conf \
+            busybox fakeroot xorriso squashfs-tools mtools dosfstools \
+            grub-efi syslinux git sudo bash
+
+      - uses: actions/checkout@v4
+
+      - name: Build ISO
+        run: |
+          abuild-keygen -a -i -n
+          git clone --depth 1 --branch 3.20-stable https://git.alpinelinux.org/aports
+          cp mkimg.myos.sh genapkovl-myos.sh aports/scripts/
+          chmod +x aports/scripts/genapkovl-myos.sh
+          mkdir -p out
+          cd aports/scripts
+          sh mkimage.sh --tag myos --outdir "$GITHUB_WORKSPACE/out" \
+            --arch x86_64 \
+            --repository https://dl-cdn.alpinelinux.org/alpine/v3.20/main \
+            --repository https://dl-cdn.alpinelinux.org/alpine/v3.20/community \
+            --profile myos
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: myos-iso
+          path: out/*.iso
