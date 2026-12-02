@@ -12,7 +12,7 @@ rc_add() {
 mkdir -p "$tmp/etc/apk" "$tmp/etc/local.d" "$tmp/etc/lightdm" \
 	"$tmp/etc/sudoers.d" "$tmp/etc/NetworkManager" \
 	"$tmp/usr/local/bin" "$tmp/etc/udev/rules.d" \
-	"$tmp/etc/skel/.config/autostart" \
+	"$tmp/etc/skel/.config/autostart" "$tmp/etc/skel/Desktop" \
 	"$tmp/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml"
 echo "$HOSTNAME" > "$tmp/etc/hostname"
 
@@ -49,15 +49,11 @@ pciutils
 usbutils
 alsa-utils
 sox
-arc-theme
 papirus-icon-theme
-linux-firmware
-font-dejavu 
+libreoffice
 evince
 thunderbird
-mousepad
 ristretto
-libreoffice
 alpine-conf
 e2fsprogs
 dosfstools
@@ -70,6 +66,8 @@ grub
 grub-bios
 grub-efi
 efibootmgr
+linux-firmware
+font-dejavu
 firefox-esr
 EOF
 
@@ -190,9 +188,8 @@ cat > "$tmp/usr/local/bin/myos-desktop" <<'EOF'
 #!/bin/sh
 [ -e "$HOME/.config/myos-themed" ] && exit 0
 sleep 4
-xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s Arc-Dark
+xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s Adwaita-dark
 xfconf-query -c xsettings -p /Net/IconThemeName -n -t string -s Papirus-Dark
-xfconf-query -c xfwm4 -p /general/theme -n -t string -s Arc-Dark
 for b in $(xfconf-query -c xfce4-desktop -l | grep 'workspace[0-9]*/last-image$' | sed 's|/last-image$||'); do
 	xfconf-query -c xfce4-desktop -p $b/image-style -n -t int -s 0
 	xfconf-query -c xfce4-desktop -p $b/color-style -n -t int -s 1
@@ -212,13 +209,11 @@ EOF
 cat > "$tmp/etc/lightdm/lightdm-gtk-greeter.conf" <<'EOF'
 [greeter]
 background=#0a1230
-theme-name=Arc-Dark
+theme-name=Adwaita-dark
 icon-theme-name=Papirus-Dark
 EOF
 
-chmod +x "$tmp/usr/local/bin/myos-sound" "$tmp/usr/local/bin/myos-vol" \
-	"$tmp/usr/local/bin/myos-bootanim" "$tmp/usr/local/bin/myos-desktop"mkdir -p "$tmp/etc/skel/Desktop"
-
+# --- diskə quraşdırıcı ---
 cat > "$tmp/usr/local/bin/myos-install" <<'EOF'
 #!/bin/sh
 [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
@@ -280,7 +275,9 @@ Terminal=true
 Icon=system-software-install
 EOF
 
-chmod +x "$tmp/usr/local/bin/myos-install" "$tmp/etc/skel/Desktop/install.desktop"
+chmod +x "$tmp/usr/local/bin/myos-sound" "$tmp/usr/local/bin/myos-vol" \
+	"$tmp/usr/local/bin/myos-bootanim" "$tmp/usr/local/bin/myos-desktop" \
+	"$tmp/usr/local/bin/myos-install" "$tmp/etc/skel/Desktop/install.desktop"
 
 for s in devfs dmesg udev udev-trigger hwdrivers modloop; do rc_add $s sysinit; done
 for s in modules sysctl hostname bootmisc syslog; do rc_add $s boot; done
