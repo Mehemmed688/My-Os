@@ -58,6 +58,18 @@ thunderbird
 mousepad
 ristretto
 libreoffice
+alpine-conf
+e2fsprogs
+dosfstools
+parted
+sfdisk
+util-linux
+lsblk
+syslinux
+grub
+grub-bios
+grub-efi
+efibootmgr
 firefox-esr
 EOF
 
@@ -205,7 +217,70 @@ icon-theme-name=Papirus-Dark
 EOF
 
 chmod +x "$tmp/usr/local/bin/myos-sound" "$tmp/usr/local/bin/myos-vol" \
-	"$tmp/usr/local/bin/myos-bootanim" "$tmp/usr/local/bin/myos-desktop"
+	"$tmp/usr/local/bin/myos-bootanim" "$tmp/usr/local/bin/myos-desktop"mkdir -p "$tmp/etc/skel/Desktop"
+
+cat > "$tmp/usr/local/bin/myos-install" <<'EOF'
+#!/bin/sh
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+set -e
+echo "=== MyOS disk quraşdırması ==="
+ping -c1 -W3 dl-cdn.alpinelinux.org >/dev/null 2>&1 || {
+	echo "İnternet yoxdur. Əvvəl Wi-Fi-a qoşul (nmtui)."; exit 1; }
+echo
+lsblk -d -o NAME,SIZE,MODEL | grep -v -E '^(loop|sr|zram)'
+echo
+printf 'Hansı diskə quraşdırılsın? (məs: sda, nvme0n1): '
+read d
+DISK="/dev/$d"
+[ -b "$DISK" ] || { echo "Disk tapılmadı."; exit 1; }
+printf '%s diskindəki BÜTÜN məlumat silinəcək. Davam üçün YES yaz: ' "$DISK"
+read a
+[ "$a" = "YES" ] || { echo "Ləğv edildi."; exit 1; }
+
+echo ">> Disk bölünür və sistem qurulur..."
+ERASE_DISKS="$DISK" setup-disk -m sys "$DISK"
+
+ROOT=$(lsblk -nrbpo NAME,FSTYPE,SIZE "$DISK" | awk '$2=="ext4"{print $3, $1}' | sort -n | tail -1 | cut -d' ' -f2)
+[ -b "$ROOT" ] || { echo "Root bölməsi tapılmadı."; exit 1; }
+mountpoint -q /mnt && umount -R /mnt 2>/dev/null || true
+mount "$ROOT" /mnt
+mount --bind /dev /mnt/dev
+mount -t proc proc /mnt/proc
+mount -t sysfs sys /mnt/sys
+cp /etc/resolv.conf /mnt/etc/resolv.conf
+cp /etc/apk/repositories /mnt/etc/apk/repositories
+
+echo ">> Proqramlar yüklənir (bir neçə dəqiqə çəkə bilər)..."
+chroot /mnt apk update
+chroot /mnt apk add $(cat /etc/apk/world)
+
+echo ">> MyOS ayarları köçürülür..."
+tar -C / -cf - etc/hostname etc/sudoers.d etc/NetworkManager etc/local.d \
+	etc/lightdm etc/udev/rules.d/99-myos-sound.rules etc/skel usr/local/bin \
+	| tar -C /mnt -xf -
+
+for s in devfs dmesg udev udev-trigger hwdrivers; do chroot /mnt rc-update add $s sysinit 2>/dev/null || true; done
+for s in modules sysctl hostname bootmisc syslog root localmount; do chroot /mnt rc-update add $s boot 2>/dev/null || true; done
+for s in dbus elogind networkmanager alsa local; do chroot /mnt rc-update add $s default 2>/dev/null || true; done
+
+umount /mnt/sys /mnt/proc /mnt/dev
+umount /mnt
+sync
+echo
+echo "Hazırdır! USB-ni çıxar və 'poweroff' yaz, sonra laptopu aç."
+echo "Giriş: user / user (root / root). Şifrələri dəyiş: passwd"
+EOF
+
+cat > "$tmp/etc/skel/Desktop/install.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=MyOS-i diskə quraşdır
+Exec=sudo /usr/local/bin/myos-install
+Terminal=true
+Icon=system-software-install
+EOF
+
+chmod +x "$tmp/usr/local/bin/myos-install" "$tmp/etc/skel/Desktop/install.desktop"
 
 for s in devfs dmesg udev udev-trigger hwdrivers modloop; do rc_add $s sysinit; done
 for s in modules sysctl hostname bootmisc syslog; do rc_add $s boot; done
