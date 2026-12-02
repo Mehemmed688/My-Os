@@ -14,8 +14,9 @@ profile_myos() {
 	  networkmanager-cli networkmanager-tui
 	  network-manager-applet wpa_supplicant wireless-regdb iw
 	  sudo pciutils usbutils
-	  linux-firmware font-dejavu alsa-utils alsa-utils-openrc sox arc-theme papirus-icon-theme 
-	  libreoffice evince thunderbird mausepad ristretto alpine-conf e2fsprogs dosfstools parted sfdisk util-linux lsblk syslinux grub grub-bios grub-efi efibootmgr 
-	  firefox-esr"
+	  alsa-utils alsa-utils-openrc sox papirus-icon-theme
+	  libreoffice evince thunderbird ristretto
+	  alpine-conf e2fsprogs dosfstools parted sfdisk util-linux lsblk syslinux grub grub-bios grub-efi efibootmgr
+	  linux-firmware font-dejavu firefox-esr"
 	apkovl="genapkovl-myos.sh"
 }
