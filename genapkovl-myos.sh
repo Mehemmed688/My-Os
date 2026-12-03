@@ -121,6 +121,40 @@ panel-position=bottom
 indicators=~host;~spacer;~clock;~spacer;~session;~power
 hide-user-image=true
 EOF
+# --- OpenRC splash: yazılar gizlənir ---
+cat > "$tmp/etc/inittab" <<'EOF'
+::sysinit:/usr/local/bin/waterflow-splash &
+::sysinit:/sbin/openrc sysinit >/dev/null 2>&1
+::sysinit:/sbin/openrc boot >/dev/null 2>&1
+::wait:/sbin/openrc default >/dev/null 2>&1
+tty2::respawn:/sbin/getty 38400 tty2
+tty3::respawn:/sbin/getty 38400 tty3
+::ctrlaltdel:/sbin/reboot
+::shutdown:/sbin/openrc shutdown >/dev/null 2>&1
+EOF
+
+cat > "$tmp/usr/local/bin/waterflow-splash" <<'EOF'
+#!/bin/sh
+T=/dev/tty1
+[ -f /dev/waterflow-splash.pid ] && kill $(cat /dev/waterflow-splash.pid) 2>/dev/null
+echo $$ > /dev/waterflow-splash.pid
+set -- $(stty size < $T 2>/dev/null)
+R=${1:-25}; C=${2:-80}
+exec awk -v R="$R" -v C="$C" 'BEGIN{
+	srand(); ESC=sprintf("%c",27)
+	printf "%s[?25l%s[2J%s[40m", ESC, ESC, ESC
+	r=int(R/2); c=int((C-23)/2); if(c<1) c=1
+	t="W a t e r f l o w"
+	printf "%s[%d;%dH%s[1;36m%s", ESC, r+2, int((C-length(t))/2), ESC, t
+	fflush()
+	while(1){
+		s=""
+		for(i=0;i<23;i++) s=s int(rand()*2)
+		printf "%s[%d;%dH%s[34m%s", ESC, r, c, ESC, s
+		fflush(); system("sleep 0.15")
+	}
+}' > $T
+EOF
 
 # --- səs effektləri ---
 cat > "$tmp/usr/local/bin/waterflow-sound" <<'EOF'
@@ -342,7 +376,7 @@ mount -t sysfs sys /mnt/sys
 cp /etc/resolv.conf /mnt/etc/resolv.conf
 
 echo ">> Waterflow ayarları köçürülür..."
-tar -C / -cf - etc/hostname etc/sudoers.d etc/NetworkManager etc/local.d \
+tar -C / -cf - etc/inittab etc/hostname etc/sudoers.d etc/NetworkManager etc/local.d \
 	etc/lightdm etc/udev/rules.d/99-waterflow-sound.rules etc/skel usr/local/bin \
 	| tar -C /mnt -xf -
 
@@ -401,7 +435,7 @@ EOF
 chmod +x "$tmp/usr/local/bin/waterflow-sound" "$tmp/usr/local/bin/waterflow-vol" \
 	"$tmp/usr/local/bin/waterflow-bootanim" "$tmp/usr/local/bin/waterflow-desktop" \
 	"$tmp/usr/local/bin/waterflow-install" "$tmp/usr/local/bin/waterflow-update" \
-	"$tmp/etc/skel/Desktop/install.desktop"
+	"$tmp/etc/skel/Desktop/install.desktop" "$tmp/usr/local/bin/waterflow-splash"
 
 for s in devfs dmesg udev udev-trigger hwdrivers modloop; do rc_add $s sysinit; done
 for s in modules sysctl hostname bootmisc syslog; do rc_add $s boot; done
