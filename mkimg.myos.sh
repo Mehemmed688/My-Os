@@ -5,7 +5,8 @@ profile_myos() {
 	desc="Alpine + XFCE"
 	arch="x86_64"
 	kernel_flavors="lts"
-	apks="$apks kernel_cmdline="quiet loglevel=0 vt.global_cursor_default=0"
+	kernel_cmdline="quiet loglevel=0 vt.global_cursor_default=0"
+	apks="$apks 
 	  openrc eudev eudev-openrc udev-init-scripts udev-init-scripts-openrc
 	  dbus dbus-openrc elogind elogind-openrc polkit-elogind
 	  xorg-server xf86-input-libinput mesa-dri-gallium
