@@ -109,13 +109,14 @@ font-dejavu
 firefox-esr
 EOF
 
-# ===== USB inittab: servis yazıları gizli, tty2-də təcili terminal =====
+# ===== USB inittab: quraşdırıcı tty1-də, təcili root terminal tty2-də =====
 cat > "$tmp/etc/inittab" <<'EOF'
 ::sysinit:/usr/local/bin/waterflow-splash &
 ::sysinit:/sbin/openrc sysinit >/dev/null 2>&1
 ::sysinit:/sbin/openrc boot >/dev/null 2>&1
 ::wait:/sbin/openrc default >/dev/null 2>&1
 tty2::respawn:/sbin/getty -n -l /bin/sh 38400 tty2
+tty1::once:/usr/local/bin/waterflow-live
 ::ctrlaltdel:/sbin/reboot
 ::shutdown:/sbin/openrc shutdown >/dev/null 2>&1
 EOF
@@ -132,10 +133,9 @@ tty3::respawn:/sbin/getty 38400 tty3
 ::shutdown:/sbin/openrc shutdown >/dev/null 2>&1
 EOF
 
-# ===== USB açılanda quraşdırıcını işə salır =====
-cat > "$tmp/etc/local.d/waterflow-live.start" <<'EOF'
+# ===== USB açılanda: animasiya, sonra quraşdırıcı =====
+cat > "$tmp/usr/local/bin/waterflow-live" <<'EOF'
 #!/bin/sh
-exec </dev/tty1 >/dev/tty1 2>&1
 export TERM=linux
 rfkill unblock all 2>/dev/null || true
 amixer -q sset Master 70% unmute 2>/dev/null || amixer -q sset PCM 70% unmute 2>/dev/null
@@ -437,11 +437,12 @@ function draw(top, col,   i,r,c,s,j){
 		printf "%s%s[%sm%s", at(r,c), ESC, col, s
 	}
 }
-function erase(top,   i,r,c){
+function erase(top,   i,r,c,j,s){
 	for(i=0;i<12;i++){
 		r=top+i; if(r<1||r>R) continue
-		c=cx-int(w[i]/2)
-		printf "%s%s", at(r,c), sprintf("%*s", w[i], "")
+		c=cx-int(w[i]/2); s=""
+		for(j=0;j<w[i];j++) s=s " "
+		printf "%s%s", at(r,c), s
 	}
 }
 function ring(r0, on, col,   a,x,y){
@@ -476,7 +477,11 @@ BEGIN{
 	t="W a t e r f l o w"
 	printf "%s%s[1;36m%s", at(cy+8,cx-int(length(t)/2)), ESC, t
 	fflush(); system("sleep 1")
-}' > $T
+}' > $T 2>/dev/null
+if [ $? -ne 0 ]; then
+	printf '\033[2J\033[H\033[1;36m\n\n\n     W a t e r f l o w\n' > $T
+	sleep 2
+fi
 printf '\033[?25h\033[0m\033[2J\033[H' > $T
 EOF
 
@@ -604,22 +609,50 @@ fi
 echo ">> Proqramlar yazılır (10-20 dəqiqə)..."
 mkdir -p /mnt/etc/apk
 cp /etc/apk/repositories /mnt/etc/apk/repositories
+WANT="$(cat /usr/share/waterflow/world-full) linux-lts mkinitfs"
+
+# USB-də paket anbarını tap
 REPO=""
-for r in /media/*/apks; do [ -d "$r" ] && REPO="$r" && break; done
+for r in /media/*/apks; do [ -d "$r/x86_64" ] && REPO="$r" && break; done
+if [ -z "$REPO" ]; then
+	mkdir -p /tmp/src
+	for dev in $(lsblk -lnpo NAME,TYPE | awk '$2=="part"||$2=="rom"{print $1}'); do
+		[ "$dev" = "$ROOTP" ] && continue
+		[ "$dev" = "${ESP:-none}" ] && continue
+		mount -o ro "$dev" /tmp/src 2>/dev/null || continue
+		if [ -d /tmp/src/apks/x86_64 ]; then REPO=/tmp/src/apks; break; fi
+		umount /tmp/src
+	done
+fi
+
 ONLINE=""
 if [ -n "$REPO" ]; then
-	apk add --root /mnt --initdb --no-network --no-cache --allow-untrusted \
-		--keys-dir /etc/apk/keys --repositories-file /dev/null \
-		--repository "$REPO" \
-		$(cat /usr/share/waterflow/world-full) linux-lts mkinitfs || ONLINE=1
+	echo ">> Paket anbarı: $REPO"
+	APKA="--root /mnt --initdb --no-network --no-cache --allow-untrusted --keys-dir /etc/apk/keys --repositories-file /dev/null --repository $REPO"
+	GOOD=""
+	for p in $WANT; do
+		if apk add $APKA --simulate "$p" >/dev/null 2>&1; then
+			GOOD="$GOOD $p"
+		else
+			echo "!! USB-də tapılmadı, atlandı: $p"
+		fi
+	done
+	apk add $APKA $GOOD || ONLINE=1
 else
+	echo "!! USB-də paket anbarı tapılmadı."
 	ONLINE=1
 fi
+
 if [ -n "$ONLINE" ]; then
-	echo ">> USB-dən alınmadı, internetdən yüklənir..."
+	echo ">> İnternetə qoşulur (Ethernet və ya telefon USB tethering)..."
+	for i in $(ls /sys/class/net); do
+		[ "$i" = lo ] && continue
+		ip link set "$i" up 2>/dev/null || true
+		udhcpc -i "$i" -n -q -t 4 >/dev/null 2>&1 && break
+	done
 	apk add --root /mnt --initdb --no-cache \
 		--keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories \
-		$(cat /usr/share/waterflow/world-full) linux-lts mkinitfs
+		$WANT
 fi
 
 mount --bind /dev /mnt/dev
@@ -630,7 +663,7 @@ cp /etc/resolv.conf /mnt/etc/resolv.conf 2>/dev/null || true
 echo ">> Waterflow ayarları köçürülür..."
 cp -a /usr/share/waterflow/disk/. /mnt/
 cp /usr/local/bin/waterflow-* /mnt/usr/local/bin/
-rm -f /mnt/usr/local/bin/waterflow-setup /mnt/usr/local/bin/waterflow-install
+rm -f /mnt/usr/local/bin/waterflow-setup /mnt/usr/local/bin/waterflow-install /mnt/usr/local/bin/waterflow-live
 chmod +x /mnt/usr/local/bin/waterflow-* /mnt/etc/local.d/waterflow.start
 echo "waterflow" > /mnt/etc/hostname
 
@@ -683,13 +716,12 @@ sync
 echo "Hazırdır."
 EOF
 
-chmod +x "$tmp/usr/local/bin/"* "$tmp/etc/local.d/waterflow-live.start" \
-	"$D/etc/local.d/waterflow.start"
+chmod +x "$tmp/usr/local/bin/"* "$D/etc/local.d/waterflow.start"
 
 # ===== USB runlevel-ləri =====
 for s in devfs dmesg udev udev-trigger hwdrivers modloop; do rc_add $s sysinit; done
 for s in modules sysctl hostname bootmisc syslog; do rc_add $s boot; done
-for s in alsa local; do rc_add $s default; done
+for s in alsa; do rc_add $s default; done
 for s in mount-ro killprocs savecache; do rc_add $s shutdown; done
 
 tar -c -C "$tmp" etc usr | gzip -9n > "$HOSTNAME.apkovl.tar.gz"
